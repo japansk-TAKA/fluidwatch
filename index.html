@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>FluidWatch — 術中輸液バランス</title>
+<style>
+  /* ===== Reset & Base ===== */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html { font-size: 16px; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+    background: #0f1117;
+    color: #e8eaf0;
+    min-height: 100vh;
+    padding-bottom: 2rem;
+  }
+
+  /* ===== Header ===== */
+  header {
+    background: #1a1d27;
+    padding: 0.75rem 1rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid #2d3142;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+  header h1 {
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: #60a5fa;
+    letter-spacing: 0.03em;
+  }
+  header span.subtitle {
+    font-size: 0.7rem;
+    color: #8892b0;
+  }
+  #btn-clear {
+    background: #1e293b;
+    color: #f87171;
+    border: 1px solid #f87171;
+    border-radius: 6px;
+    padding: 0.4rem 0.75rem;
+    font-size: 0.8rem;
+    cursor: pointer;
+    min-height: 44px;
+    min-width: 80px;
+  }
+  #btn-clear:hover { background: #2d1b1b; }
+
+  /* ===== Main container ===== */
+  main {
+    max-width: 480px;
+    margin: 0 auto;
+    padding: 0 0.75rem;
+  }
+
+  /* ===== MABL Banner ===== */
+  #mabl-banner {
+    background: #1a1d27;
+    border: 1px solid #2d3142;
+    border-radius: 10px;
+    padding: 1rem;
+    margin: 0.75rem 0;
+  }
+  #mabl-banner .row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 0.5rem;
+  }
+  #mabl-label { font-size: 0.75rem; color: #8892b0; text-transform: uppercase; letter-spacing: 0.05em; }
+  #mabl-value { font-size: 1.6rem; font-weight: 700; color: #60a5fa; }
+  #mabl-unit { font-size: 0.85rem; color: #8892b0; }
+  #bleed-info { font-size: 0.85rem; color: #e8eaf0; }
+  #bleed-percent { font-size: 0.85rem; font-weight: 600; }
+
+  /* Progress bar */
+  .progress-track {
+    background: #2d3142;
+    border-radius: 99px;
+    height: 14px;
+    overflow: hidden;
+    margin-top: 0.4rem;
+  }
+  #progress-bar {
+    height: 100%;
+    border-radius: 99px;
+    background: #22c55e;
+    transition: width 0.3s, background 0.3s;
+    width: 0%;
+  }
+  #progress-bar.warn { background: #f59e0b; }
+  #progress-bar.danger { background: #ef4444; }
+
+  #mabl-error {
+    color: #f87171;
+    font-size: 0.8rem;
+    margin-top: 0.4rem;
+    display: none;
+  }
+
+  /* ===== Net Balance ===== */
+  #net-banner {
+    display: flex;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+  }
+  .net-card {
+    flex: 1;
+    background: #1a1d27;
+    border: 1px solid #2d3142;
+    border-radius: 8px;
+    padding: 0.6rem 0.5rem;
+    text-align: center;
+  }
+  .net-card .net-label { font-size: 0.65rem; color: #8892b0; text-transform: uppercase; letter-spacing: 0.04em; }
+  .net-card .net-val { font-size: 1.1rem; font-weight: 700; margin-top: 0.1rem; }
+  #val-in { color: #34d399; }
+  #val-out { color: #f87171; }
+  #val-net { color: #e8eaf0; }
+  #val-net.positive { color: #34d399; }
+  #val-net.negative { color: #f87171; }
+
+  /* ===== Section cards ===== */
+  .section {
+    background: #1a1d27;
+    border: 1px solid #2d3142;
+    border-radius: 10px;
+    padding: 0.75rem;
+    margin-bottom: 0.75rem;
+  }
+  .section-title {
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #8892b0;
+    margin-bottom: 0.6rem;
+    padding-bottom: 0.4rem;
+    border-bottom: 1px solid #2d3142;
+  }
+  .section-title.in { color: #34d399; }
+  .section-title.out { color: #f87171; }
+  .section-title.settings { color: #60a5fa; }
+
+  /* ===== Fluid row ===== */
+  .fluid-row {
+    display: grid;
+    grid-template-columns: 72px 1fr;
+    gap: 0.5rem;
+    align-items: center;
+    margin-bottom: 0.5rem;
+    min-height: 44px;
+  }
+  .fluid-row:last-child { margin-bottom: 0; }
+  .fluid-label {
+    font-size: 0.82rem;
+    color: #c8cfe0;
+    font-weight: 500;
+  }
+  .fluid-label span {
+    display: block;
+    font-size: 0.65rem;
+    color: #8892b0;
+    font-weight: 400;
+  }
+  .fluid-controls {
+    display: flex;
+    gap: 0.3rem;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .btn-add {
+    background: #1e293b;
+    color: #e8eaf0;
+    border: 1px solid #3d4462;
+    border-radius: 6px;
+    padding: 0 0.5rem;
+    font-size: 0.78rem;
+    cursor: pointer;
+    min-height: 44px;
+    white-space: nowrap;
+    transition: background 0.15s;
+  }
+  .btn-add:hover { background: #2d3a55; }
+  .btn-add.in-btn { border-color: #1e4a38; color: #34d399; }
+  .btn-add.in-btn:hover { background: #1a3329; }
+  .btn-add.out-btn { border-color: #4a1e1e; color: #f87171; }
+  .btn-add.out-btn:hover { background: #331a1a; }
+
+  .fluid-val {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: #e8eaf0;
+    min-width: 48px;
+    text-align: right;
+    padding: 0 0.25rem;
+  }
+  .fluid-val.in-val { color: #34d399; }
+  .fluid-val.out-val { color: #f87171; }
+
+  /* custom input */
+  .custom-input {
+    background: #0f1117;
+    border: 1px solid #3d4462;
+    border-radius: 6px;
+    color: #e8eaf0;
+    font-size: 0.82rem;
+    padding: 0 0.4rem;
+    min-height: 44px;
+    width: 60px;
+    text-align: center;
+  }
+  .custom-input:focus { outline: none; border-color: #60a5fa; }
+
+  /* ===== Settings section ===== */
+  .settings-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
+  }
+  .setting-item label {
+    display: block;
+    font-size: 0.7rem;
+    color: #8892b0;
+    margin-bottom: 0.25rem;
+  }
+  .setting-item input,
+  .setting-item select {
+    width: 100%;
+    background: #0f1117;
+    border: 1px solid #3d4462;
+    border-radius: 6px;
+    color: #e8eaf0;
+    font-size: 0.9rem;
+    padding: 0.5rem 0.4rem;
+    min-height: 44px;
+  }
+  .setting-item input:focus,
+  .setting-item select:focus { outline: none; border-color: #60a5fa; }
+  .setting-item select option { background: #1a1d27; }
+
+  /* ===== Version / footer ===== */
+  footer {
+    text-align: center;
+    color: #3d4462;
+    font-size: 0.65rem;
+    padding: 1rem 0 0;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>FluidWatch</h1>
+    <span class="subtitle">術中輸液バランス</span>
+  </div>
+  <button id="btn-clear">クリア</button>
+</header>
+
+<main>
+
+  <!-- MABL Banner -->
+  <div id="mabl-banner">
+    <div class="row">
+      <span id="mabl-label">MABL (最大許容出血量)</span>
+      <span>
+        <span id="mabl-value">—</span>
+        <span id="mabl-unit"> ml</span>
+      </span>
+    </div>
+    <div class="row">
+      <span id="bleed-info">出血量: <strong id="disp-bleeding">0</strong> ml</span>
+      <span id="bleed-percent"></span>
+    </div>
+    <div class="progress-track">
+      <div id="progress-bar"></div>
+    </div>
+    <div id="mabl-error"></div>
+  </div>
+
+  <!-- Net Balance -->
+  <div id="net-banner">
+    <div class="net-card">
+      <div class="net-label">IN 合計</div>
+      <div class="net-val" id="val-in">0 ml</div>
+    </div>
+    <div class="net-card">
+      <div class="net-label">OUT 合計</div>
+      <div class="net-val" id="val-out">0 ml</div>
+    </div>
+    <div class="net-card">
+      <div class="net-label">Net Balance</div>
+      <div class="net-val" id="val-net">0 ml</div>
+    </div>
+  </div>
+
+  <!-- IN Section -->
+  <div class="section">
+    <div class="section-title in">▲ IN — 投与量</div>
+    <div id="in-rows"></div>
+  </div>
+
+  <!-- OUT Section -->
+  <div class="section">
+    <div class="section-title out">▼ OUT — 喪失量</div>
+    <div id="out-rows"></div>
+  </div>
+
+  <!-- Settings Section -->
+  <div class="section">
+    <div class="section-title settings">⚙ 設定（MABL計算用）</div>
+    <div class="settings-grid">
+      <div class="setting-item">
+        <label>体重 (kg)</label>
+        <input type="number" id="cfg-weight" min="1" max="300" placeholder="65">
+      </div>
+      <div class="setting-item">
+        <label>性別</label>
+        <select id="cfg-sex">
+          <option value="male">男性 (75 ml/kg)</option>
+          <option value="female">女性 (65 ml/kg)</option>
+        </select>
+      </div>
+      <div class="setting-item">
+        <label>開始 Hct (%)</label>
+        <input type="number" id="cfg-hct-start" min="1" max="70" placeholder="35">
+      </div>
+      <div class="setting-item">
+        <label>最低許容 Hct (%)</label>
+        <input type="number" id="cfg-hct-min" min="1" max="70" placeholder="25">
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<footer>FluidWatch v1.0 — データはこのデバイスのみに保存されます</footer>
+
+<script>
+// ============================================================
+// FluidWatch — 術中輸液バランストラッカー
+// セキュリティ: 外部通信なし・外部URL不使用・localStorage限定
+// ============================================================
+
+// ---- State schema ----
+function defaultState() {
+  return {
+    // Settings
+    weight: '',
+    sex: 'male',
+    hctStart: '',
+    hctMin: '25',
+    // IN (ml)
+    crys: 0,
+    colloid: 0,
+    rbc: 0,
+    ffp: 0,
+    plt: 0,
+    // OUT (ml)
+    bleeding: 0,
+    urine: 0,
+    drain: 0
+  };
+}
+
+// ---- Persistence ----
+const STORAGE_KEY = 'fluidwatch_v1';
+
+function loadState() {
+  try {
+    var raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return defaultState();
+    var parsed = JSON.parse(raw);
+    // Merge with defaultState to handle missing keys from old versions
+    return Object.assign(defaultState(), parsed);
+  } catch (e) {
+    // Corrupted JSON → silent fallback
+    return defaultState();
+  }
+}
+
+function saveState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (e) {
+    // Storage full or denied — ignore silently
+  }
+}
+
+var state = loadState();
+
+// ---- MABL calculation ----
+// EBV = weight × (75 for male, 65 for female)
+// MABL = EBV × (hctStart - hctMin) / hctStart
+function calcMABL(weight, sex, hctStart, hctMin) {
+  var ebvFactor = sex === 'female' ? 65 : 75;
+  var ebv = weight * ebvFactor;
+  var mabl = ebv * (hctStart - hctMin) / hctStart;
+  return { ebv: ebv, mabl: mabl };
+}
+
+// ---- UI: Build fluid rows ----
+// createFluidRow: for IN fluids
+// params: label (string), sublabel (string), key (string in state), presets (array of numbers), cssClass (string)
+function createFluidRow(label, sublabel, key, presets, cssClass) {
+  var row = document.createElement('div');
+  row.className = 'fluid-row';
+
+  var labelEl = document.createElement('div');
+  labelEl.className = 'fluid-label';
+  labelEl.innerHTML = label + (sublabel ? '<span>' + sublabel + '</span>' : '');
+  row.appendChild(labelEl);
+
+  var controls = document.createElement('div');
+  controls.className = 'fluid-controls';
+
+  // Preset buttons
+  presets.forEach(function(amount) {
+    var btn = document.createElement('button');
+    btn.className = 'btn-add ' + cssClass;
+    btn.textContent = '+' + amount;
+    btn.addEventListener('click', function() {
+      state[key] += amount;
+      saveState();
+      render();
+    });
+    controls.appendChild(btn);
+  });
+
+  // Custom input + confirm button
+  var customInput = document.createElement('input');
+  customInput.type = 'number';
+  customInput.className = 'custom-input';
+  customInput.placeholder = 'ml';
+  customInput.min = '0';
+  customInput.setAttribute('aria-label', label + ' カスタム入力');
+
+  var confirmBtn = document.createElement('button');
+  confirmBtn.className = 'btn-add ' + cssClass;
+  confirmBtn.textContent = '+';
+  confirmBtn.addEventListener('click', function() {
+    var val = parseInt(customInput.value, 10);
+    if (!isNaN(val) && val > 0) {
+      state[key] += val;
+      customInput.value = '';
+      saveState();
+      render();
+    }
+  });
+
+  controls.appendChild(customInput);
+  controls.appendChild(confirmBtn);
+
+  // Current value display
+  var valEl = document.createElement('div');
+  valEl.className = 'fluid-val ' + (cssClass === 'in-btn' ? 'in-val' : 'out-val');
+  valEl.id = 'val-' + key;
+  valEl.textContent = '0 ml';
+  controls.appendChild(valEl);
+
+  row.appendChild(controls);
+  return row;
+}
+
+// ---- Render IN rows ----
+var inRows = [
+  { label: '晶質液', sublabel: 'Crystalloid', key: 'crys',    presets: [100, 250, 500], cssClass: 'in-btn' },
+  { label: '膠質液', sublabel: 'Colloid',      key: 'colloid', presets: [100, 250, 500], cssClass: 'in-btn' },
+  { label: 'RBC',    sublabel: '赤血球',        key: 'rbc',     presets: [140, 280],      cssClass: 'in-btn' },
+  { label: 'FFP',    sublabel: '新鮮凍結血漿',  key: 'ffp',     presets: [120, 240],      cssClass: 'in-btn' },
+  { label: 'Plt',    sublabel: '血小板',        key: 'plt',     presets: [20, 200],       cssClass: 'in-btn' }
+];
+
+var outRows = [
+  { label: '出血量',   sublabel: 'Bleeding', key: 'bleeding', presets: [50, 100, 250], cssClass: 'out-btn' },
+  { label: '尿量',     sublabel: 'Urine',    key: 'urine',    presets: [50, 100, 250], cssClass: 'out-btn' },
+  { label: 'ドレーン', sublabel: 'Drain',    key: 'drain',    presets: [50, 100, 250], cssClass: 'out-btn' }
+];
+
+function buildRows() {
+  var inContainer = document.getElementById('in-rows');
+  inRows.forEach(function(r) {
+    inContainer.appendChild(createFluidRow(r.label, r.sublabel, r.key, r.presets, r.cssClass));
+  });
+
+  var outContainer = document.getElementById('out-rows');
+  outRows.forEach(function(r) {
+    outContainer.appendChild(createFluidRow(r.label, r.sublabel, r.key, r.presets, r.cssClass));
+  });
+}
+
+// ---- Render / update UI ----
+function render() {
+  // IN totals
+  var inTotal = state.crys + state.colloid + state.rbc + state.ffp + state.plt;
+  // OUT totals
+  var outTotal = state.bleeding + state.urine + state.drain;
+  var net = inTotal - outTotal;
+
+  // Update per-fluid value displays
+  var allRows = inRows.concat(outRows);
+  allRows.forEach(function(r) {
+    var el = document.getElementById('val-' + r.key);
+    if (el) el.textContent = formatMl(state[r.key]);
+  });
+
+  // Net balance
+  document.getElementById('val-in').textContent = formatMl(inTotal);
+  document.getElementById('val-out').textContent = formatMl(outTotal);
+  var netEl = document.getElementById('val-net');
+  netEl.textContent = (net >= 0 ? '+' : '') + formatMl(net);
+  netEl.className = 'net-val' + (net > 0 ? ' positive' : net < 0 ? ' negative' : '');
+
+  // Bleeding display
+  document.getElementById('disp-bleeding').textContent = state.bleeding;
+
+  // MABL calculation
+  var mablError = document.getElementById('mabl-error');
+  var mablValue = document.getElementById('mabl-value');
+  var progressBar = document.getElementById('progress-bar');
+  var bleedPercent = document.getElementById('bleed-percent');
+
+  var weight = parseFloat(state.weight);
+  var hctStart = parseFloat(state.hctStart);
+  var hctMin = parseFloat(state.hctMin);
+
+  mablError.style.display = 'none';
+  mablError.textContent = '';
+
+  if (!weight || weight <= 0) {
+    mablValue.textContent = '—';
+    progressBar.style.width = '0%';
+    bleedPercent.textContent = '';
+    return;
+  }
+
+  // Validate hctStart
+  if (!hctStart || hctStart <= 0) {
+    mablValue.textContent = '—';
+    progressBar.style.width = '0%';
+    bleedPercent.textContent = '';
+    mablError.style.display = 'block';
+    mablError.textContent = '⚠ 開始Hctを入力してください (1〜70%)';
+    return;
+  }
+
+  if (hctStart <= hctMin) {
+    mablValue.textContent = '—';
+    progressBar.style.width = '0%';
+    bleedPercent.textContent = '';
+    mablError.style.display = 'block';
+    mablError.textContent = '⚠ 開始Hctは最低許容Hctより高い値が必要です';
+    return;
+  }
+
+  var result = calcMABL(weight, state.sex, hctStart, hctMin);
+  var mabl = Math.round(result.mabl);
+  mablValue.textContent = mabl.toLocaleString();
+
+  // Progress bar
+  var ratio = mabl > 0 ? state.bleeding / mabl : 0;
+  var pct = Math.min(ratio * 100, 100);
+  progressBar.style.width = pct.toFixed(1) + '%';
+  bleedPercent.textContent = pct.toFixed(0) + '%';
+
+  progressBar.className = 'progress-bar';
+  if (pct >= 80) {
+    progressBar.className += ' danger';
+    bleedPercent.style.color = '#ef4444';
+  } else if (pct >= 60) {
+    progressBar.className += ' warn';
+    bleedPercent.style.color = '#f59e0b';
+  } else {
+    bleedPercent.style.color = '#34d399';
+  }
+}
+
+function formatMl(val) {
+  return val.toLocaleString() + ' ml';
+}
+
+// ---- Settings sync ----
+function syncSettings() {
+  var weightEl = document.getElementById('cfg-weight');
+  var sexEl = document.getElementById('cfg-sex');
+  var hctStartEl = document.getElementById('cfg-hct-start');
+  var hctMinEl = document.getElementById('cfg-hct-min');
+
+  // Restore from state
+  weightEl.value = state.weight || '';
+  sexEl.value = state.sex || 'male';
+  hctStartEl.value = state.hctStart || '';
+  hctMinEl.value = state.hctMin || '25';
+
+  // On change
+  function onSettingChange() {
+    state.weight = weightEl.value;
+    state.sex = sexEl.value;
+    state.hctStart = hctStartEl.value;
+    state.hctMin = hctMinEl.value;
+    saveState();
+    render();
+  }
+
+  weightEl.addEventListener('input', onSettingChange);
+  sexEl.addEventListener('change', onSettingChange);
+  hctStartEl.addEventListener('input', onSettingChange);
+  hctMinEl.addEventListener('input', onSettingChange);
+}
+
+// ---- Clear button ----
+document.getElementById('btn-clear').addEventListener('click', function() {
+  if (window.confirm('すべてのデータをリセットしますか？\n（設定値も含めてクリアされます）')) {
+    state = defaultState();
+    saveState();
+
+    // Reset settings UI
+    document.getElementById('cfg-weight').value = '';
+    document.getElementById('cfg-sex').value = 'male';
+    document.getElementById('cfg-hct-start').value = '';
+    document.getElementById('cfg-hct-min').value = '25';
+
+    render();
+  }
+});
+
+// ---- Initialize ----
+buildRows();
+syncSettings();
+render();
+</script>
+</body>
+</html>
